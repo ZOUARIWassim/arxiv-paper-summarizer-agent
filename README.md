@@ -108,14 +108,6 @@ ArXivPaperSummurizerAgent/
 └── main.py                # Application entry point
 ```
 
-## 🛠️ Dependencies
-
-- **arxiv**: arXiv API client for paper discovery
-- **google-genai**: Google Gemini AI integration
-- **requests**: HTTP library for API calls
-- **python-dotenv**: Environment variable management
-- **poetry**: Dependency management and packaging
-
 ## 🔍 How It Works
 
 1. **Query Processing**: The agent receives a natural language research goal
