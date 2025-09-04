@@ -1,0 +1,3 @@
+Summarize the following academic abstract focusing on the key contributions and novelty. Your response should be clear, professional, and suitable to include in an email update for a technical audience. Avoid unnecessary detail or repetition.
+Abstract:
+{abstract}
