@@ -1,29 +1,28 @@
-from .base import BaseAgent
+from collections.abc import Callable
+
 from google.genai import types
+
+from agents.base import BaseAgent
 from tools.emailer import send_email
+from tools.llm import MODEL, load_prompt
+
 
 class EmailSender(BaseAgent):
+    """Agent that writes an email (subject and body) from the digest and calls the email tool to send it."""
 
-    def __init__(self,client):
+    def __init__(self, client, send: Callable[[str, str], str] = send_email):
         self.client = client
-    
-    def run(self,summary):
+        self.send = send  # the tool Gemini calls; --dry-run passes a function that only prints
 
-        with open("prompts/email_sender.txt","r") as f:
-            template = f.read()
-
-        content = template.replace("{{summary}}", summary)
-
+    def run(self, summary: str) -> str:
+        content = load_prompt("email_sender.txt").replace("{{summary}}", summary)
         response = self.client.models.generate_content(
-            model = "gemini-2.5-flash",
+            model=MODEL,
             contents=content,
             config=types.GenerateContentConfig(
                 temperature=0.3,
-                thinking_config=types.ThinkingConfig(
-                    thinking_budget=0
-                ),
-                tools=[send_email]
-            )
+                thinking_config=types.ThinkingConfig(thinking_budget=0),
+                tools=[self.send],
+            ),
         )
-
-        return response.text or "✅ Email triggered successfully."
+        return response.text or "Email tool called."

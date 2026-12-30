@@ -1,1 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Data and models: never in git (download script or Git LFS)
+data/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+checkpoints/
+runs/
+wandb/
+mlruns/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
+
+# Secrets
 .env

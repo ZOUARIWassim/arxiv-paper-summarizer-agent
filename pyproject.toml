@@ -1,18 +1,29 @@
-[tool.poetry]
-name = "arxivpapersummurizeragent"
-version = "0.1.0"
-description = ""
-authors = ["ZOUARIWassim"]
+[project]
+name = "arxiv-paper-summarizer-agent"
+version = "0.2.0"
+description = "Two Gemini agents with tool calling: fetch the latest arXiv papers on a topic, summarize them and email the digest"
+authors = [{ name = "Wassim Zouari", email = "wassim.zouari07@gmail.com" }]
 readme = "README.md"
-package-mode = false
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "arxiv>=2.2",
+    "google-genai>=1.26",
+    "python-dotenv>=1.1",
+]
 
-[tool.poetry.dependencies]
-python = ">=3.12"
-arxiv = "^2.2.0"
-google-genai = "^1.26.0"
-requests = "^2.32.4"
-python-dotenv = "^1.1.1"
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
 
-[build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

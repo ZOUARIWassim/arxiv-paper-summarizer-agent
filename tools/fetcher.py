@@ -1,29 +1,25 @@
 import arxiv
-from typing import List, Dict
 
-def fetch_papers(query : str, max_results : int) -> List[Dict[str, str]]:
+
+def fetch_papers(query: str, max_results: int) -> list[dict]:
     """
-    Fetches the latest papers from arXiv based on the given query.
+    Fetches the latest papers from arXiv for a query, newest first.
 
     Args:
-        query (str): ArXiv query string 
-        max_results (int): Maximum number of results to return.
+        query (str): arXiv query string, e.g. "cat:cs.LG" or "all:diffusion models".
+        max_results (int): Maximum number of papers to return.
 
     Returns:
-        List[dict]: List of papers with title, abstract, authors, and date.
+        list[dict]: Papers with title, abstract, authors, publication date and link.
     """
-    search = arxiv.Search(
-        query=query,
-        sort_by=arxiv.SortCriterion.SubmittedDate,
-        max_results=max_results,
-    )
-
-    papers = []
-    for result in search.results():
-        papers.append({
+    search = arxiv.Search(query=query, sort_by=arxiv.SortCriterion.SubmittedDate, max_results=max_results)
+    return [
+        {
             "title": result.title.strip(),
             "abstract": result.summary.strip(),
-            "authors": [a.name for a in result.authors],
-        })
-
-    return papers
+            "authors": [author.name for author in result.authors],
+            "published": result.published.date().isoformat(),
+            "url": result.entry_id,
+        }
+        for result in arxiv.Client().results(search)
+    ]
