@@ -22,7 +22,7 @@ class PaperFetcher(BaseAgent):
             contents=user_goal,
             config=types.GenerateContentConfig(
                 temperature=0.3,
-                thinking_config=types.ThinkingConfig(thinking_budget=0),
+                thinking_config=types.ThinkingConfig(thinking_level="minimal"),
                 tools=[fetch_papers, summarize],
             ),
         )

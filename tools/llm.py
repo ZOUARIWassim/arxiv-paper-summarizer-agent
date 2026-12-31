@@ -6,7 +6,8 @@ from dotenv import load_dotenv
 from google import genai
 
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
-MODEL = "gemini-2.5-flash"
+# Override with GEMINI_MODEL in .env (gemini-2.5-flash was retired for new API keys in late 2026)
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 
 @cache
