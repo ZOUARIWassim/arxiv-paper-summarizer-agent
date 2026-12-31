@@ -21,7 +21,7 @@ class EmailSender(BaseAgent):
             contents=content,
             config=types.GenerateContentConfig(
                 temperature=0.3,
-                thinking_config=types.ThinkingConfig(thinking_budget=0),
+                thinking_config=types.ThinkingConfig(thinking_level="minimal"),
                 tools=[self.send],
             ),
         )
