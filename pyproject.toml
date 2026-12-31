@@ -1,7 +1,7 @@
 [project]
-name = "arxiv-paper-summarizer-agent"
-version = "0.2.0"
-description = "Two Gemini agents with tool calling: fetch the latest arXiv papers on a topic, summarize them and email the digest"
+name = "arxiv-digest"
+version = "0.3.0.dev0"
+description = "Daily digests of the newest arXiv papers, summarized with Gemini (structured, cached, parallel), plus a free-form agent mode"
 authors = [{ name = "Wassim Zouari", email = "wassim.zouari07@gmail.com" }]
 readme = "README.md"
 license = "MIT"
@@ -10,13 +10,19 @@ dependencies = [
     "arxiv>=2.2",
     "google-genai>=1.26",
     "python-dotenv>=1.1",
+    "pydantic>=2",
 ]
+
+[project.scripts]
+arxiv-digest = "arxiv_digest.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.8,<0.20"]
+build-backend = "uv_build"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8"]
 
-[tool.uv]
-package = false
 
 [tool.ruff]
 line-length = 120
@@ -26,4 +32,4 @@ select = ["E", "F", "W", "I", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = ["src"]

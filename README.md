@@ -2,27 +2,43 @@
 
 [![CI](https://github.com/ZOUARIWassim/arxiv-paper-summarizer-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/ZOUARIWassim/arxiv-paper-summarizer-agent/actions/workflows/ci.yml)
 
-Two small Gemini agents that use **tool calling**: the first fetches the latest arXiv papers on a topic and summarizes them,
-the second writes an email from the digest and sends it. Personal project (2025), cleaned up and fixed in December 2026.
+`arxiv-digest`: daily digests of the newest arXiv papers, summarized with Gemini. Two modes:
+
+- **`digest`**: deterministic pipeline for a regular digest: fetch the newest papers of some categories, then one
+  structured summary per paper (TL;DR, contributions, why it matters, tags), in parallel and cached.
+- **`ask`**: free-form requests (*"find 3 recent papers on video diffusion and explain them"*); Gemini decides which tools
+  to call (search arXiv, summarize an abstract).
+
+Work in progress towards a published package and a daily digest website: see the roadmap below.
+
+## Example (real output, 2026-12-31)
+
+```markdown
+## 4. [Weight-Space 3D Object Localization on Real-World NeRFs](https://arxiv.org/abs/2612.49149)
+*Azeez Abdikarim, Simon Matern, Olaf Hellwich · 2026-12-30 · nerf, 3d vision, object localization, representation learning*
+
+**TL;DR** The paper extends weight-space learning to 3D object localization in real-world NeRF scenes, predicting bounding boxes directly from triplane-based neural representation weights.
+
+- Fitted 12,491 Tri-MipRF models to real-world Objectron scenes to study weight-space localization at scale.
+- Proposed a supervised weight-space reader using ImageNet-initialized ResNet-50 encoders to predict 3D bounding boxes in 11.5 ms per scene.
+- Demonstrated that the proposed reader outperforms PointNet on every accuracy metric at a similar speed.
+...
+```
 
 ## How it works
 
 ```
-goal ("summarize the 3 latest arXiv papers about machine learning")
-  │
-  ▼
-PaperFetcher (Gemini 2.5 Flash) ── calls ──► fetch_papers(query, max_results)   arXiv API, newest first
-  │                               └─ calls ──► summarize(abstract)              Gemini, prompts/abstract_summary.txt
-  ▼ digest (text)
-EmailSender (Gemini 2.5 Flash) ── calls ──► send_email(subject, body)           SMTP with STARTTLS
-                                     or ──► preview_email(subject, body)        with --dry-run
+digest:  fetch (arXiv API, newest first) → summarize (Gemini, JSON schema, 4 in parallel, cached by arXiv id) → Markdown
+ask:     Gemini chat with tools: search_arxiv(categories, max_results), summarize_abstract(title, abstract)
 ```
 
-- The tools are plain Python functions with type hints and docstrings. The Google Gen AI SDK turns them into function
-  declarations and runs them when the model asks (**automatic function calling**), so the model decides the arXiv query,
-  how many papers to fetch and when to summarize.
-- Prompts live in `prompts/` as text files, not in the code.
-- `--dry-run` swaps the email tool for one that only prints, so the whole loop can be tried without an SMTP account.
+- **Structured output:** summaries are Pydantic models used as Gemini's response schema, so the output is validated data,
+  not free text, and can be rendered in any format.
+- **Cache:** one JSON file per (arXiv id, model, prompt version) in `.cache/summaries/`; a paper is never summarized twice.
+- **Free-tier friendly:** a process-wide rate limiter (12 requests/min by default, `GEMINI_RPM`) and retries on 429/5xx
+  that wait as long as Gemini asks (`retryDelay`). Bad requests (400) are not retried.
+- **One Gemini module** (`llm.py`): the model and the API details live in one place (`gemini-2.5-flash` was retired and
+  `thinking_budget` replaced by `thinking_level` within a year).
 
 ## Quickstart
 
@@ -30,45 +46,47 @@ EmailSender (Gemini 2.5 Flash) ── calls ──► send_email(subject, body) 
 git clone https://github.com/ZOUARIWassim/arxiv-paper-summarizer-agent.git
 cd arxiv-paper-summarizer-agent
 uv sync
-cp .env.example .env          # GEMINI_API_KEY (Google AI Studio); SMTP settings only needed to really send
-uv run python main.py --topic "diffusion models" --max-papers 3 --dry-run
-uv run python main.py --topic "machine learning"       # sends the email (for Gmail, use an app password)
+cp .env.example .env            # GEMINI_API_KEY from https://aistudio.google.com/apikey
+uv run arxiv-digest digest --categories cs.LG cs.AI --max-papers 8
+uv run arxiv-digest digest --out digest.md --email      # SMTP settings in .env (Gmail: use an app password)
+uv run arxiv-digest ask "Find 2 recent computer vision papers and explain each in one sentence"
 ```
+
+Measured on the free tier: 5 papers in about 7 s (one call every 5 s with the default limit, 4 in parallel), about 1 s
+when they are already cached.
 
 ## Tests
 
 ```bash
-uv run pytest -q      # 7 tests: agents, arXiv mapping, SMTP flow; Gemini, arXiv and SMTP are faked
+uv run pytest -q      # 11 tests; Gemini, arXiv and SMTP are faked
 ```
 CI (GitHub Actions) runs ruff and the tests on every push.
 
-## What I fixed in December 2026
-
-- **The pipeline could not run end to end:** the search agent returned `response.candidates` (a list of objects) instead
-  of the text, so building the email prompt raised `TypeError`. It now returns the text, with a regression test.
-- One Gemini client per run (each module used to create its own at import), prompts loaded relative to the code
-  (the script only worked from the repo root), the non-deprecated `arxiv.Client().results()` API, and the publication date
-  and link added to each paper.
-- CLI options (`--topic`, `--max-papers`, `--dry-run`), tests, ruff, CI, `uv` instead of Poetry, committed `.DS_Store`
-  and `__pycache__` removed, and the repo renamed from `ArXivPaperSummurizerAgent`.
-
-## Limits and next steps
-
-- The model chooses the arXiv query itself; for a fixed category (`cat:cs.LG`) a deterministic fetch followed by
-  summarization would be cheaper and more predictable than letting the agent decide.
-- No evaluation of summary quality yet, and no deduplication between runs (a scheduled job would send the same papers twice).
+## Roadmap
+- [x] Deterministic pipeline, structured summaries, cache, rate limiting
+- [ ] HTML, RSS and email rendering from the same data; Slack/Discord webhook
+- [ ] Relevance ranking against your interests (Gemini embeddings)
+- [ ] Config file, deduplication between runs
+- [ ] OpenTelemetry tracing of every step (GenAI semantic conventions)
+- [ ] PyPI package (`pip install arxiv-digest`), daily digest site on GitHub Pages
 
 ## Project structure
 ```
-main.py              CLI: goal → search agent → email agent
-agents/              PaperFetcher (search + summarize), EmailSender (write + send)
-tools/               fetcher (arXiv), summarizer (Gemini), emailer (SMTP), llm (shared client, prompt loading)
-prompts/             prompt templates
-tests/               tests with fakes for Gemini, arXiv and SMTP
+src/arxiv_digest/
+├── cli.py         arxiv-digest digest | ask
+├── pipeline.py    fetch → summarize → Markdown
+├── fetch.py       arXiv API (categories, newest first, versions stripped, deduplicated)
+├── summarize.py   structured summaries, parallel, on-disk cache
+├── llm.py         the only Gemini module: client, model, rate limiter, retries
+├── agent.py       ask mode (Chat API with tools)
+├── emailer.py     SMTP with STARTTLS
+├── models.py      Paper, Summary
+└── prompts/       prompt templates
+tests/             tests with fakes for Gemini, arXiv and SMTP
 ```
 
 ## Tech stack
-Python 3.12 · Google Gen AI SDK (Gemini 2.5 Flash, automatic function calling) · arxiv · smtplib · uv · pytest · ruff · GitHub Actions
+Python 3.12+ · Google Gen AI SDK (Gemini 3.5 Flash-Lite, structured output, function calling) · Pydantic · arxiv · uv · pytest · ruff · GitHub Actions
 
 ## Licence
 MIT, see `LICENSE`.
