@@ -1,0 +1,16 @@
+# {{ digest.title }}
+
+{% for item in digest.items %}
+{% set p, s = item.paper, item.summary %}
+## {{ loop.index }}. [{{ p.title }}]({{ p.url }})
+*{{ p.authors | authors }} · {{ p.published }} · {{ s.tags | join(", ") }}*
+
+**TL;DR** {{ s.tldr }}
+
+{% for c in s.contributions %}
+- {{ c }}
+{% endfor %}
+
+**Why it matters:** {{ s.why_it_matters }}
+
+{% endfor %}

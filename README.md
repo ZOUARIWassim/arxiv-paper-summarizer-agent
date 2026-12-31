@@ -5,7 +5,8 @@
 `arxiv-digest`: daily digests of the newest arXiv papers, summarized with Gemini. Two modes:
 
 - **`digest`**: deterministic pipeline for a regular digest: fetch the newest papers of some categories, then one
-  structured summary per paper (TL;DR, contributions, why it matters, tags), in parallel and cached.
+  structured summary per paper (TL;DR, contributions, why it matters, tags), in parallel and cached; rendered as
+  Markdown, an HTML page, an RSS feed or an HTML email, and delivered by email or to Slack.
 - **`ask`**: free-form requests (*"find 3 recent papers on video diffusion and explain them"*); Gemini decides which tools
   to call (search arXiv, summarize an abstract).
 
@@ -28,9 +29,15 @@ Work in progress towards a published package and a daily digest website: see the
 ## How it works
 
 ```
-digest:  fetch (arXiv API, newest first) → summarize (Gemini, JSON schema, 4 in parallel, cached by arXiv id) → Markdown
+digest:  fetch (arXiv API, newest first) → summarize (Gemini, JSON schema, 4 in parallel, cached by arXiv id)
+         → render (Jinja: Markdown, HTML, RSS, email) → deliver (files, SMTP, Slack webhook)
 ask:     Gemini chat with tools: search_arxiv(categories, max_results), summarize_abstract(title, abstract)
 ```
+- **Render from data:** one Jinja template per format, all fed the same `Digest` object; HTML and RSS are
+  autoescaped (a `<` in a title cannot break the page), Markdown is not. The email is `multipart/alternative`: an
+  HTML part with inline styles (email clients drop `<style>`) and the Markdown as the plain-text fallback.
+- **Fail loudly:** a delivery error (missing setting, SMTP login refused, webhook 4xx) exits with code 1 and a clear
+  message; the webhook URL is never printed, because it is a secret.
 
 - **Structured output:** summaries are Pydantic models used as Gemini's response schema, so the output is validated data,
   not free text, and can be rendered in any format.
@@ -47,8 +54,9 @@ git clone https://github.com/ZOUARIWassim/arxiv-paper-summarizer-agent.git
 cd arxiv-paper-summarizer-agent
 uv sync
 cp .env.example .env            # GEMINI_API_KEY from https://aistudio.google.com/apikey
-uv run arxiv-digest digest --categories cs.LG cs.AI --max-papers 8
-uv run arxiv-digest digest --out digest.md --email      # SMTP settings in .env (Gmail: use an app password)
+uv run arxiv-digest digest --categories cs.LG cs.AI --max-papers 8          # Markdown on stdout
+uv run arxiv-digest digest --out site/index.html --out site/feed.xml --out digest.md   # format from the suffix
+uv run arxiv-digest digest --email --slack     # SMTP settings and SLACK_WEBHOOK_URL in .env (Gmail: an app password)
 uv run arxiv-digest ask "Find 2 recent computer vision papers and explain each in one sentence"
 ```
 
@@ -58,13 +66,13 @@ when they are already cached.
 ## Tests
 
 ```bash
-uv run pytest -q      # 11 tests; Gemini, arXiv and SMTP are faked
+uv run pytest -q      # 22 tests; Gemini, arXiv, SMTP and Slack are faked
 ```
 CI (GitHub Actions) runs ruff and the tests on every push.
 
 ## Roadmap
 - [x] Deterministic pipeline, structured summaries, cache, rate limiting
-- [ ] HTML, RSS and email rendering from the same data; Slack/Discord webhook
+- [x] HTML, RSS and email rendering from the same data; Slack webhook
 - [ ] Relevance ranking against your interests (Gemini embeddings)
 - [ ] Config file, deduplication between runs
 - [ ] OpenTelemetry tracing of every step (GenAI semantic conventions)
@@ -74,19 +82,21 @@ CI (GitHub Actions) runs ruff and the tests on every push.
 ```
 src/arxiv_digest/
 ├── cli.py         arxiv-digest digest | ask
-├── pipeline.py    fetch → summarize → Markdown
+├── pipeline.py    fetch → summarize → Digest
 ├── fetch.py       arXiv API (categories, newest first, versions stripped, deduplicated)
 ├── summarize.py   structured summaries, parallel, on-disk cache
 ├── llm.py         the only Gemini module: client, model, rate limiter, retries
 ├── agent.py       ask mode (Chat API with tools)
-├── emailer.py     SMTP with STARTTLS
-├── models.py      Paper, Summary
+├── render.py      Digest → Markdown, HTML, RSS, email (Jinja)
+├── deliver.py     SMTP (STARTTLS, multipart), Slack incoming webhook (Block Kit)
+├── models.py      Paper, Summary, Digest
+├── templates/     digest.md.j2, digest.html.j2, feed.xml.j2, email.html.j2
 └── prompts/       prompt templates
-tests/             tests with fakes for Gemini, arXiv and SMTP
+tests/             tests with fakes for Gemini, arXiv, SMTP and Slack
 ```
 
 ## Tech stack
-Python 3.12+ · Google Gen AI SDK (Gemini 3.5 Flash-Lite, structured output, function calling) · Pydantic · arxiv · uv · pytest · ruff · GitHub Actions
+Python 3.12+ · Google Gen AI SDK (Gemini 3.5 Flash-Lite, structured output, function calling) · Pydantic · Jinja · arxiv · uv · pytest · ruff · GitHub Actions
 
 ## Licence
 MIT, see `LICENSE`.

@@ -49,3 +49,11 @@ def no_waiting(monkeypatch):
 
     monkeypatch.setattr("arxiv_digest.llm.time.sleep", lambda s: None)
     monkeypatch.setattr(llm, "_limiter", llm.RateLimiter(rpm=0))
+
+
+def make_digest(n: int = 2):
+    from arxiv_digest.models import Digest, DigestItem
+
+    return Digest(
+        ["cs.LG", "cs.AI"], [DigestItem(make_paper(i), make_summary(i)) for i in range(1, n + 1)], date(2026, 12, 31)
+    )

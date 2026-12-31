@@ -5,9 +5,8 @@ import pytest
 from conftest import FakeGemini, make_paper, make_summary
 from google.genai import errors
 
-from arxiv_digest import agent, emailer, fetch, llm
+from arxiv_digest import agent, fetch, llm
 from arxiv_digest.models import Summary
-from arxiv_digest.pipeline import DigestItem, to_markdown
 from arxiv_digest.summarize import SummaryCache, summarize_all
 
 
@@ -68,12 +67,6 @@ def test_prompt_contains_title_and_abstract_only_from_the_paper():
     assert "Title: Paper 3" in client.calls[0] and "Abstract 3 with 42% gain." in client.calls[0]
 
 
-def test_markdown_digest():
-    md = to_markdown([DigestItem(make_paper(1), make_summary(1))])
-    assert "## 1. [Paper 1](https://arxiv.org/abs/2612.00001)" in md
-    assert "Ada, Alan, Grace et al." in md and "**TL;DR** TLDR 1" in md and "- C1a" in md
-
-
 def test_ask_uses_the_chat_api_with_both_tools():
     created = {}
 
@@ -89,14 +82,6 @@ def test_ask_uses_the_chat_api_with_both_tools():
 
     assert agent.ask("find papers", client=SimpleNamespace(chats=FakeChats())) == "Here are 3 papers…"
     assert created["tools"] == [agent.search_arxiv, agent.summarize_abstract]
-
-
-def test_send_email_requires_configuration(monkeypatch):
-    monkeypatch.setattr(emailer, "load_dotenv", lambda: None)
-    for var in ["DESTINATION_ADDRESS", "EMAIL_ADDRESS", "EMAIL_PASSWORD", "SMTP_SERVER"]:
-        monkeypatch.delenv(var, raising=False)
-    with pytest.raises(ValueError):
-        emailer.send_email("Subject", "Body")
 
 
 def test_retry_uses_the_delay_suggested_by_gemini(monkeypatch):
