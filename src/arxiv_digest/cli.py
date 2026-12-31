@@ -3,13 +3,13 @@
 import argparse
 import logging
 import sys
-from datetime import date
 from pathlib import Path
 
 from arxiv_digest import __version__
 from arxiv_digest.agent import ask
-from arxiv_digest.emailer import send_email
-from arxiv_digest.pipeline import run_digest, to_markdown
+from arxiv_digest.deliver import DeliveryError, post_slack, send_email
+from arxiv_digest.pipeline import run_digest
+from arxiv_digest.render import format_for, render
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -22,8 +22,18 @@ def main(argv: list[str] | None = None) -> int:
     digest.add_argument("--categories", nargs="+", default=["cs.LG"], help="e.g. cs.LG cs.AI cs.CL")
     digest.add_argument("--max-papers", type=int, default=5)
     digest.add_argument("--cache-dir", type=Path, default=Path(".cache/summaries"))
-    digest.add_argument("--out", type=Path, help="write the Markdown digest to this file instead of printing it")
+    digest.add_argument(
+        "--out",
+        type=Path,
+        action="append",
+        default=[],
+        help="write the digest to this file, format from the suffix: .md, .html, .xml (RSS); repeatable. "
+        "Without --out, Markdown is printed",
+    )
     digest.add_argument("--email", action="store_true", help="also send the digest by email (SMTP settings in .env)")
+    digest.add_argument(
+        "--slack", action="store_true", help="also post the digest to Slack (SLACK_WEBHOOK_URL in .env)"
+    )
 
     ask_cmd = sub.add_parser("ask", help="free-form request, Gemini decides which tools to use")
     ask_cmd.add_argument("request", help='e.g. "find 3 recent papers on video diffusion and explain them"')
@@ -35,14 +45,26 @@ def main(argv: list[str] | None = None) -> int:
         print(ask(args.request))
         return 0
 
-    items = run_digest(args.categories, args.max_papers, cache_dir=args.cache_dir)
-    markdown = f"# arXiv digest · {', '.join(args.categories)} · {date.today():%Y-%m-%d}\n\n" + to_markdown(items)
-    if args.out:
-        args.out.write_text(markdown, encoding="utf-8")
-    else:
-        print(markdown)
-    if args.email:
-        print(send_email(f"arXiv digest {date.today():%Y-%m-%d}", markdown), file=sys.stderr)
+    try:
+        formats = [(path, format_for(path)) for path in args.out]  # check suffixes before any Gemini call
+    except ValueError as err:
+        parser.error(str(err))
+
+    result = run_digest(args.categories, args.max_papers, cache_dir=args.cache_dir)
+    for path, fmt in formats:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(render(result, fmt), encoding="utf-8")
+    if not formats:
+        print(render(result, "markdown"))
+
+    try:
+        if args.email:
+            print(send_email(result.title, render(result, "markdown"), render(result, "email")), file=sys.stderr)
+        if args.slack:
+            print(post_slack(result), file=sys.stderr)
+    except DeliveryError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+<channel>
+  <title>{{ digest.title }}</title>
+  <link>{{ site_url }}</link>
+  <description>The newest arXiv papers in {{ digest.categories | join(", ") }}, summarized with Gemini.</description>
+  <language>en</language>
+  <lastBuildDate>{{ digest.day | rfc822 }}</lastBuildDate>
+{% for item in digest.items %}
+{% set p, s = item.paper, item.summary %}
+  <item>
+    <title>{{ p.title }}</title>
+    <link>{{ p.url }}</link>
+    <guid isPermaLink="true">{{ p.url }}</guid>
+    <pubDate>{{ p.published | rfc822 }}</pubDate>
+    <description>{{ s.tldr }} Why it matters: {{ s.why_it_matters }}</description>
+{% for t in s.tags %}
+    <category>{{ t }}</category>
+{% endfor %}
+  </item>
+{% endfor %}
+</channel>
+</rss>

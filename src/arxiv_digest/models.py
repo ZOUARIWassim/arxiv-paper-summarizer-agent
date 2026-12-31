@@ -26,3 +26,22 @@ class Summary(BaseModel):
     tags: list[str] = Field(
         description="2 to 5 lowercase topic tags, e.g. 'llm', 'diffusion', 'reinforcement learning'."
     )
+
+
+@dataclass
+class DigestItem:
+    paper: Paper
+    summary: Summary
+
+
+@dataclass
+class Digest:
+    """Everything a renderer needs: the papers with their summaries, and what the digest is about."""
+
+    categories: list[str]
+    items: list[DigestItem]
+    day: date = field(default_factory=date.today)
+
+    @property
+    def title(self) -> str:
+        return f"arXiv digest · {', '.join(self.categories)} · {self.day:%Y-%m-%d}"
