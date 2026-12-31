@@ -44,12 +44,13 @@ wheels = [
 ]
 
 [[package]]
-name = "arxiv-paper-summarizer-agent"
-version = "0.2.0"
-source = { virtual = "." }
+name = "arxiv-digest"
+version = "0.3.0.dev0"
+source = { editable = "." }
 dependencies = [
     { name = "arxiv" },
     { name = "google-genai" },
+    { name = "pydantic" },
     { name = "python-dotenv" },
 ]
 
@@ -63,6 +64,7 @@ dev = [
 requires-dist = [
     { name = "arxiv", specifier = ">=2.2" },
     { name = "google-genai", specifier = ">=1.26" },
+    { name = "pydantic", specifier = ">=2" },
     { name = "python-dotenv", specifier = ">=1.1" },
 ]
 
