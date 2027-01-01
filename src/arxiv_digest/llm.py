@@ -20,11 +20,21 @@ DEFAULT_MODEL = "gemini-3.5-flash-lite"
 # The free tier allows 15 requests per minute per model: stay under it by default
 DEFAULT_RPM = 12
 RETRYABLE = {429, 500, 502, 503, 504}
+# Override with GEMINI_EMBED_MODEL. gemini-embedding-2 separated relevant papers better than gemini-embedding-001
+DEFAULT_EMBED_MODEL = "gemini-embedding-2"
+EMBED_DIM = 768
+# The API takes at most 100 texts per request, and the free tier counts every text: 100 per minute per model
+EMBED_BATCH = 50
 
 
 def model() -> str:
     load_dotenv()
     return os.getenv("GEMINI_MODEL", DEFAULT_MODEL)
+
+
+def embed_model() -> str:
+    load_dotenv()
+    return os.getenv("GEMINI_EMBED_MODEL", DEFAULT_EMBED_MODEL)
 
 
 @cache
@@ -72,10 +82,14 @@ def _suggested_delay(err: errors.APIError) -> float | None:
     return float(match.group(1)) if match else None
 
 
-def call[T](fn: Callable[[], T], retries: int = 4) -> T:
-    """Run one Gemini request with rate limiting; retry rate limits and server errors (not bad requests)."""
+def call[T](fn: Callable[[], T], retries: int = 4, limited: bool = True) -> T:
+    """Run one Gemini request with rate limiting; retry rate limits and server errors (not bad requests).
+
+    The limiter spaces generation calls. Quotas are per model, so embedding calls skip it (limited=False): their
+    quota counts texts, not calls, and the retry waits as long as a 429 asks."""
     for attempt in range(retries + 1):
-        rate_limiter().wait()
+        if limited:
+            rate_limiter().wait()
         try:
             return fn()
         except errors.APIError as err:
@@ -100,3 +114,21 @@ def generate_structured(prompt: str, schema: type[BaseModel], client=None, tempe
     if not isinstance(response.parsed, schema):
         raise ValueError(f"Gemini did not return a valid {schema.__name__}")
     return response.parsed
+
+
+def embed(texts: list[str], client=None) -> list[list[float]]:
+    """One embedding per text, in order, in batches of EMBED_BATCH."""
+    client = client or get_client()
+    config = types.EmbedContentConfig(output_dimensionality=EMBED_DIM)
+    vectors = []
+    for start in range(0, len(texts), EMBED_BATCH):
+        batch = texts[start : start + EMBED_BATCH]
+        # A list of plain strings is embedded as ONE input by gemini-embedding-2 (one vector back): wrap each text
+        contents = [types.Content(parts=[types.Part(text=text)]) for text in batch]
+        response = call(
+            lambda: client.models.embed_content(model=embed_model(), contents=contents, config=config), limited=False
+        )
+        if len(response.embeddings) != len(batch):
+            raise ValueError(f"asked for {len(batch)} embeddings, got {len(response.embeddings)}")
+        vectors += [e.values for e in response.embeddings]
+    return vectors

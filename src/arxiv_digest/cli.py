@@ -21,7 +21,15 @@ def main(argv: list[str] | None = None) -> int:
     digest = sub.add_parser("digest", help="summarize the newest papers of some arXiv categories")
     digest.add_argument("--categories", nargs="+", default=["cs.LG"], help="e.g. cs.LG cs.AI cs.CL")
     digest.add_argument("--max-papers", type=int, default=5)
-    digest.add_argument("--cache-dir", type=Path, default=Path(".cache/summaries"))
+    digest.add_argument(
+        "--interest",
+        dest="interests",
+        action="append",
+        default=[],
+        help='rank papers by relevance to this topic, e.g. "diffusion models for video"; repeatable',
+    )
+    digest.add_argument("--pool", type=int, default=50, help="with --interest: how many new papers to rank")
+    digest.add_argument("--cache-dir", type=Path, default=Path(".cache"), help="summaries/ and embeddings/ go here")
     digest.add_argument(
         "--out",
         type=Path,
@@ -50,7 +58,9 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as err:
         parser.error(str(err))
 
-    result = run_digest(args.categories, args.max_papers, cache_dir=args.cache_dir)
+    result = run_digest(
+        args.categories, args.max_papers, interests=args.interests, pool=args.pool, cache_dir=args.cache_dir
+    )
     for path, fmt in formats:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(render(result, fmt), encoding="utf-8")

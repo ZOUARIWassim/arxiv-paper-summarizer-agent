@@ -32,6 +32,8 @@ class Summary(BaseModel):
 class DigestItem:
     paper: Paper
     summary: Summary
+    score: float | None = None  # cosine similarity to the closest interest, when the digest is ranked
+    interest: str | None = None  # that closest interest
 
 
 @dataclass
@@ -41,6 +43,7 @@ class Digest:
     categories: list[str]
     items: list[DigestItem]
     day: date = field(default_factory=date.today)
+    interests: list[str] = field(default_factory=list)  # empty: newest papers, not ranked
 
     @property
     def title(self) -> str:
