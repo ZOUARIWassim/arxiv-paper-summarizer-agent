@@ -4,6 +4,8 @@ any), summarize the ones kept."""
 import logging
 from pathlib import Path
 
+from opentelemetry import trace
+
 from arxiv_digest.fetch import fetch_latest
 from arxiv_digest.models import Digest, DigestItem
 from arxiv_digest.rank import EmbeddingCache, rank
@@ -29,6 +31,7 @@ def run_digest(
     if exclude:
         fresh = [paper for paper in papers if paper.arxiv_id not in exclude]
         log.info("%d papers fetched, %d already sent, %d new", len(papers), len(papers) - len(fresh), len(fresh))
+        trace.get_current_span().set_attribute("arxiv_digest.already_sent", len(papers) - len(fresh))
         papers = fresh
     if interests and papers:
         cache = EmbeddingCache(cache_dir / "embeddings") if cache_dir else None

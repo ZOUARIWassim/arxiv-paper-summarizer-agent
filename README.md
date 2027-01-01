@@ -77,10 +77,38 @@ uv run arxiv-digest ask "Find 2 recent computer vision papers and explain each i
 Measured on the free tier (2027-01-01): ranking 50 papers and summarizing the top 5 takes about 26 s cold, almost
 all of it the 5 summaries at one call every 5 s (`GEMINI_RPM=12`); about 2 s when everything is cached.
 
+## Observability (OpenTelemetry)
+
+Every step is a span: `digest` → `fetch arxiv`, `rank` (→ `embeddings …`), `summarize` (→ one `summarize paper` per
+paper, across the worker threads) → `render`, `deliver slack|email`. Gemini calls follow the
+[GenAI semantic conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/): `generate_content <model>` and
+`embeddings <model>` CLIENT spans with `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`,
+`gen_ai.usage.input_tokens`/`output_tokens`; `ask` is an `invoke_agent` span with `execute_tool` children (the chat turns the SDK makes inside
+`send_message` for automatic function calling are not separate spans).
+
+- One span per request attempt, opened **after** the rate-limit wait: span durations are model latency, the wait is a
+  sibling `rate limit wait` span, a retry shows as a failed attempt (`error.type=429`), `retry backoff`, next attempt.
+- Off by default and free without an exporter: the package depends on `opentelemetry-api` only.
+
+```bash
+pip install 'arxiv-digest[otel]'            # or: uv sync --all-extras
+docker run -d --rm --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/jaeger:latest
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 arxiv-digest digest   # then open http://localhost:16686
+OTEL_TRACES_EXPORTER=console arxiv-digest digest                         # or print spans to stdout
+```
+
+Any OTLP backend works with the standard `OTEL_*` variables (endpoint, headers, `OTEL_SERVICE_NAME`).
+
+![Trace of a cold digest in Jaeger: 5 summaries, about 1 s of model latency each, the rest is waiting for the free-tier quota](docs/jaeger-trace.png)
+
+A cold run (50 papers ranked, 5 summarized) takes 24 s; the trace shows where: fetch 0.5 s, rank 2.5 s
+(15,663 embedding tokens), each summary 0.9 s of model latency, and 5 to 19 s of `rate limit wait` per summary at
+12 requests per minute.
+
 ## Tests
 
 ```bash
-uv run pytest -q      # 50 tests; Gemini, arXiv, SMTP and Slack are faked
+uv run pytest -q      # 61 tests; Gemini, arXiv, SMTP and Slack are faked, spans checked in memory
 ```
 CI (GitHub Actions) runs ruff and the tests on every push.
 
@@ -89,7 +117,7 @@ CI (GitHub Actions) runs ruff and the tests on every push.
 - [x] HTML, RSS and email rendering from the same data; Slack webhook
 - [x] Relevance ranking against your interests (Gemini embeddings)
 - [x] Config file, deduplication between runs
-- [ ] OpenTelemetry tracing of every step (GenAI semantic conventions)
+- [x] OpenTelemetry tracing of every step (GenAI semantic conventions)
 - [ ] PyPI package (`pip install arxiv-digest`), daily digest site on GitHub Pages
 
 ## Project structure
@@ -104,6 +132,7 @@ src/arxiv_digest/
 ├── fetch.py       arXiv API (categories, newest first, versions stripped, deduplicated)
 ├── summarize.py   structured summaries, parallel, on-disk cache
 ├── llm.py         the only Gemini module: client, models, rate limiter, retries, embeddings
+├── tracing.py     OpenTelemetry setup (OTLP or console), GenAI attributes, context for worker threads
 ├── agent.py       ask mode (Chat API with tools)
 ├── render.py      Digest → Markdown, HTML, RSS, email (Jinja)
 ├── deliver.py     SMTP (STARTTLS, multipart), Slack incoming webhook (Block Kit)
@@ -115,7 +144,7 @@ tests/             tests with fakes for Gemini, arXiv, SMTP and Slack
 ```
 
 ## Tech stack
-Python 3.12+ · Google Gen AI SDK (Gemini 3.5 Flash-Lite, structured output, function calling, Gemini Embedding 2) · Pydantic · Jinja · arxiv · uv · pytest · ruff · GitHub Actions
+Python 3.12+ · Google Gen AI SDK (Gemini 3.5 Flash-Lite, structured output, function calling, Gemini Embedding 2) · Pydantic · Jinja · arxiv · OpenTelemetry · uv · pytest · ruff · GitHub Actions
 
 ## Licence
 MIT, see `LICENSE`.

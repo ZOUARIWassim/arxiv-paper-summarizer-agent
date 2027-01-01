@@ -6,13 +6,16 @@ import re
 import threading
 import time
 from collections.abc import Callable
+from contextlib import nullcontext
 from functools import cache
 
 from google import genai
 from google.genai import errors, types
+from opentelemetry import trace
 from pydantic import BaseModel
 
 from arxiv_digest.env import load_env
+from arxiv_digest.tracing import OPERATION, PROVIDER, REQUEST_MODEL, record_usage, tracer
 
 log = logging.getLogger(__name__)
 
@@ -59,7 +62,9 @@ class RateLimiter:
             start = max(now, self._next)
             self._next = start + self.interval
         if start > now:
-            time.sleep(start - now)
+            # A span of its own: in a trace, time spent waiting for the quota shows up as waiting, not as latency
+            with tracer.start_as_current_span("rate limit wait", attributes={"arxiv_digest.wait_s": start - now}):
+                time.sleep(start - now)
 
 
 _limiter: RateLimiter | None = None
@@ -83,35 +88,69 @@ def _suggested_delay(err: errors.APIError) -> float | None:
     return float(match.group(1)) if match else None
 
 
-def call[T](fn: Callable[[], T], retries: int = 4, limited: bool = True) -> T:
+def call[T](fn: Callable[[], T], retries: int = 4, limited: bool = True, span: str | None = None, **attributes) -> T:
     """Run one Gemini request with rate limiting; retry rate limits and server errors (not bad requests).
 
     The limiter spaces generation calls. Quotas are per model, so embedding calls skip it (limited=False): their
-    quota counts texts, not calls, and the retry waits as long as a 429 asks."""
+    quota counts texts, not calls, and the retry waits as long as a 429 asks.
+
+    With `span`, every attempt gets its own CLIENT span, opened *after* the rate limit wait: the span's duration is the
+    model's latency (what tracing backends aggregate), not the time spent queueing for the quota. A retried request
+    shows as a failed attempt (error.type = status code), a "retry backoff" span, then the next attempt."""
     for attempt in range(retries + 1):
         if limited:
             rate_limiter().wait()
-        try:
-            return fn()
-        except errors.APIError as err:
-            if err.code not in RETRYABLE or attempt == retries:
-                raise
-            delay = _suggested_delay(err) or 2**attempt
-            log.warning("Gemini error %s, retry %d/%d in %.0fs", err.code, attempt + 1, retries, delay)
+        attempt_span = (
+            tracer.start_as_current_span(span, kind=trace.SpanKind.CLIENT, attributes=attributes)
+            if span
+            else nullcontext(trace.get_current_span())
+        )
+        with attempt_span as current:
+            try:
+                response = fn()
+                if span:
+                    record_usage(current, response)
+                return response
+            except errors.APIError as err:
+                current.set_attribute("error.type", str(err.code))
+                current.set_attribute("http.response.status_code", err.code)
+                if err.code not in RETRYABLE or attempt == retries:
+                    raise
+                current.set_status(trace.StatusCode.ERROR, f"{err.code}, retried")
+                # `err` is deleted when the except block ends: keep what the backoff needs
+                code, delay = err.code, _suggested_delay(err) or 2**attempt
+        log.warning("Gemini error %s, retry %d/%d in %.0fs", code, attempt + 1, retries, delay)
+        backoff = {
+            "http.response.status_code": code,
+            "arxiv_digest.attempt": attempt + 1,
+            "arxiv_digest.wait_s": delay,
+        }
+        with tracer.start_as_current_span("retry backoff", attributes=backoff):
             time.sleep(delay)
     raise AssertionError("unreachable")
 
 
 def generate_structured(prompt: str, schema: type[BaseModel], client=None, temperature: float = 0.3):
     """Ask Gemini for JSON matching `schema` and return the parsed object."""
-    client = client or get_client()
+    client, name = client or get_client(), model()
     config = types.GenerateContentConfig(
         temperature=temperature,
         response_mime_type="application/json",
         response_schema=schema,
         thinking_config=types.ThinkingConfig(thinking_level="minimal"),
     )
-    response = call(lambda: client.models.generate_content(model=model(), contents=prompt, config=config))
+    attributes = {
+        **PROVIDER,
+        OPERATION: "generate_content",
+        REQUEST_MODEL: name,
+        "gen_ai.request.temperature": temperature,
+        "gen_ai.output.type": "json",
+    }
+    response = call(
+        lambda: client.models.generate_content(model=name, contents=prompt, config=config),
+        span=f"generate_content {name}",
+        **attributes,
+    )
     if not isinstance(response.parsed, schema):
         raise ValueError(f"Gemini did not return a valid {schema.__name__}")
     return response.parsed
@@ -119,15 +158,25 @@ def generate_structured(prompt: str, schema: type[BaseModel], client=None, tempe
 
 def embed(texts: list[str], client=None) -> list[list[float]]:
     """One embedding per text, in order, in batches of EMBED_BATCH."""
-    client = client or get_client()
+    client, name = client or get_client(), embed_model()
     config = types.EmbedContentConfig(output_dimensionality=EMBED_DIM)
+    attributes = {
+        **PROVIDER,
+        OPERATION: "embeddings",
+        REQUEST_MODEL: name,
+        "gen_ai.embeddings.dimension.count": EMBED_DIM,
+    }
     vectors = []
     for start in range(0, len(texts), EMBED_BATCH):
         batch = texts[start : start + EMBED_BATCH]
         # A list of plain strings is embedded as ONE input by gemini-embedding-2 (one vector back): wrap each text
         contents = [types.Content(parts=[types.Part(text=text)]) for text in batch]
         response = call(
-            lambda: client.models.embed_content(model=embed_model(), contents=contents, config=config), limited=False
+            lambda: client.models.embed_content(model=name, contents=contents, config=config),
+            limited=False,
+            span=f"embeddings {name}",
+            **attributes,
+            **{"arxiv_digest.batch_size": len(batch)},
         )
         if len(response.embeddings) != len(batch):
             raise ValueError(f"asked for {len(batch)} embeddings, got {len(response.embeddings)}")

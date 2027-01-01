@@ -6,8 +6,11 @@ import smtplib
 import urllib.request
 from email.message import EmailMessage
 
+from opentelemetry import trace
+
 from arxiv_digest.env import load_env
 from arxiv_digest.models import Digest
+from arxiv_digest.tracing import tracer
 
 SLACK_MAX_BLOCKS = 50  # per message
 SLACK_MAX_TEXT = 3000  # per section block
@@ -40,6 +43,7 @@ def build_email(subject: str, text: str, html: str, from_addr: str, to_addr: str
     return msg
 
 
+@tracer.start_as_current_span("deliver email")
 def send_email(subject: str, text: str, html: str) -> str:
     config = email_config()
     missing = [var for key, var in EMAIL_VARS.items() if not config[key]]
@@ -100,12 +104,14 @@ def post_json(url: str, payload: dict) -> None:
         raise DeliveryError(f"webhook failed: {getattr(err, 'code', '')} {getattr(err, 'reason', err)}") from err
 
 
+@tracer.start_as_current_span("deliver slack")
 def post_slack(digest: Digest, url: str | None = None) -> str:
     load_env()
     url = url or os.getenv("SLACK_WEBHOOK_URL")
     if not url:
         raise DeliveryError("Slack not configured, missing in .env: SLACK_WEBHOOK_URL")
     messages = slack_messages(digest)
+    trace.get_current_span().set_attribute("arxiv_digest.messages", len(messages))
     for message in messages:
         post_json(url, message)
     return f"Posted to Slack ({len(messages)} message{'s' if len(messages) > 1 else ''})"

@@ -6,13 +6,17 @@ import logging
 import sys
 from pathlib import Path
 
+from opentelemetry import trace
+
 from arxiv_digest import __version__
 from arxiv_digest.agent import ask
 from arxiv_digest.config import Config, ConfigError, load_config, write_example
 from arxiv_digest.dedup import SeenStore
 from arxiv_digest.deliver import DeliveryError, post_slack, send_email
+from arxiv_digest.env import load_env
 from arxiv_digest.pipeline import run_digest
 from arxiv_digest.render import format_for, render
+from arxiv_digest.tracing import setup_tracing, tracer
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -58,6 +62,22 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def digest_command(config: Config) -> int:
+    attributes = {
+        "arxiv_digest.categories": config.categories,
+        "arxiv_digest.max_papers": config.max_papers,
+        "arxiv_digest.pool": config.pool,
+        "arxiv_digest.interests": len(config.interests),
+        "arxiv_digest.dedup": config.dedup,
+    }
+    with tracer.start_as_current_span("digest", attributes=attributes) as span:
+        code = _digest(config)
+        span.set_attribute("process.exit.code", code)
+        if code:
+            span.set_status(trace.StatusCode.ERROR)
+        return code
+
+
+def _digest(config: Config) -> int:
     store = SeenStore(config.seen_file, config.seen_days) if config.dedup else None
     result = run_digest(
         config.categories,
@@ -72,6 +92,7 @@ def digest_command(config: Config) -> int:
         path.write_text(render(result, format_for(path)), encoding="utf-8")
     if not config.outputs:
         print(render(result, "markdown"))
+    trace.get_current_span().set_attribute("arxiv_digest.papers", len(result.items))
     if not result.items:
         print("No new papers: nothing sent", file=sys.stderr)
         return 0
@@ -84,6 +105,7 @@ def digest_command(config: Config) -> int:
     except DeliveryError as err:
         # Not marked as seen: the next run tries these papers again
         print(f"error: {err}", file=sys.stderr)
+        trace.get_current_span().record_exception(err)
         return 1
     if store:
         store.add([item.paper for item in result.items])
@@ -95,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s %(message)s")
+    load_env()
+    setup_tracing()
 
     if args.command == "ask":
         print(ask(args.request))
