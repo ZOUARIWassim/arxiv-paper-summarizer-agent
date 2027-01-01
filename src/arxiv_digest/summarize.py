@@ -8,6 +8,7 @@ from pathlib import Path
 
 from arxiv_digest import llm
 from arxiv_digest.models import Paper, Summary
+from arxiv_digest.tracing import in_current_context, tracer
 
 log = logging.getLogger(__name__)
 PROMPT = files("arxiv_digest").joinpath("prompts/summary.txt").read_text(encoding="utf-8")
@@ -33,8 +34,9 @@ class SummaryCache:
 
 
 def summarize_paper(paper: Paper, client=None) -> Summary:
-    prompt = PROMPT.format(title=paper.title, abstract=paper.abstract)
-    return llm.generate_structured(prompt, Summary, client=client)
+    with tracer.start_as_current_span("summarize paper", attributes={"arxiv_digest.arxiv_id": paper.arxiv_id}):
+        prompt = PROMPT.format(title=paper.title, abstract=paper.abstract)
+        return llm.generate_structured(prompt, Summary, client=client)
 
 
 def summarize_all(
@@ -42,12 +44,16 @@ def summarize_all(
 ) -> list[Summary]:
     """Summaries in the same order as `papers`; cached ones are reused, the others are generated in parallel."""
     model = llm.model()
-    results: list[Summary | None] = [cache.get(p, model) if cache else None for p in papers]
-    todo = [i for i, summary in enumerate(results) if summary is None]
-    log.info("%d papers: %d from cache, %d to summarize", len(papers), len(papers) - len(todo), len(todo))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for i, summary in zip(todo, pool.map(lambda i: summarize_paper(papers[i], client), todo)):
-            results[i] = summary
-            if cache:
-                cache.put(papers[i], model, summary)
+    with tracer.start_as_current_span("summarize", attributes={"arxiv_digest.papers": len(papers)}) as span:
+        results: list[Summary | None] = [cache.get(p, model) if cache else None for p in papers]
+        todo = [i for i, summary in enumerate(results) if summary is None]
+        log.info("%d papers: %d from cache, %d to summarize", len(papers), len(papers) - len(todo), len(todo))
+        span.set_attribute("arxiv_digest.summary_cache_hits", len(papers) - len(todo))
+        # in_current_context: worker threads do not inherit the trace context, their spans would start new traces
+        work = in_current_context(lambda i: summarize_paper(papers[i], client))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for i, summary in zip(todo, pool.map(work, todo)):
+                results[i] = summary
+                if cache:
+                    cache.put(papers[i], model, summary)
     return results

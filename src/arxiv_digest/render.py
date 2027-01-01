@@ -7,6 +7,7 @@ from pathlib import Path
 from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 
 from arxiv_digest.models import Digest
+from arxiv_digest.tracing import tracer
 
 TEMPLATES = {
     "markdown": "digest.md.j2",
@@ -43,7 +44,8 @@ def render(
 ) -> str:
     if fmt not in TEMPLATES:
         raise ValueError(f"unknown format {fmt!r}, expected one of {', '.join(TEMPLATES)}")
-    return env.get_template(TEMPLATES[fmt]).render(digest=digest, site_url=site_url)
+    with tracer.start_as_current_span("render", attributes={"arxiv_digest.format": fmt}):
+        return env.get_template(TEMPLATES[fmt]).render(digest=digest, site_url=site_url)
 
 
 def format_for(path: Path) -> str:

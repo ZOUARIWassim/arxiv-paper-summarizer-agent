@@ -5,8 +5,11 @@ import logging
 import math
 from pathlib import Path
 
+from opentelemetry import trace
+
 from arxiv_digest import llm
 from arxiv_digest.models import Paper
+from arxiv_digest.tracing import tracer
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +47,7 @@ def embed_papers(papers: list[Paper], cache: EmbeddingCache | None = None, clien
     vectors = [cache.get(p, model) if cache else None for p in papers]
     todo = [i for i, v in enumerate(vectors) if v is None]
     log.info("%d papers: %d embeddings from cache, %d to compute", len(papers), len(papers) - len(todo), len(todo))
+    trace.get_current_span().set_attribute("arxiv_digest.embedding_cache_hits", len(papers) - len(todo))
     if todo:
         for i, vector in zip(todo, llm.embed([paper_text(papers[i]) for i in todo], client=client)):
             vectors[i] = vector
@@ -61,12 +65,17 @@ def rank(
     should not be pulled down by its distance to diffusion (which a mean would do)."""
     if not interests:
         raise ValueError("ranking needs at least one interest")
-    interest_vectors = llm.embed(interests, client=client)  # a few texts, not worth caching
-    scored = []
-    for paper, vector in zip(papers, embed_papers(papers, cache, client)):
-        score, interest = max((cosine(vector, iv), text) for iv, text in zip(interest_vectors, interests))
-        scored.append((paper, score, interest))
-    scored.sort(key=lambda item: item[1], reverse=True)
+    attributes = {"arxiv_digest.papers": len(papers), "arxiv_digest.interests": len(interests), "arxiv_digest.top": top}
+    with tracer.start_as_current_span("rank", attributes=attributes) as span:
+        interest_vectors = llm.embed(interests, client=client)  # a few texts, not worth caching
+        scored = []
+        for paper, vector in zip(papers, embed_papers(papers, cache, client)):
+            score, interest = max((cosine(vector, iv), text) for iv, text in zip(interest_vectors, interests))
+            scored.append((paper, score, interest))
+        scored.sort(key=lambda item: item[1], reverse=True)
+        if scored:
+            span.set_attribute("arxiv_digest.score.best", scored[0][1])
+            span.set_attribute("arxiv_digest.score.kept_min", scored[: max(top, 1)][-1][1])
     for paper, score, interest in scored[:top]:
         log.info("%.3f  %s  (%s)", score, paper.title[:70], interest)
     return scored[:top]
