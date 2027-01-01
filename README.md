@@ -39,6 +39,10 @@ ask:     Gemini chat with tools: search_arxiv(categories, max_results), summariz
   only the top `--max-papers` are summarized (embeddings are cheap, summaries are not). Paper embeddings are cached by
   arXiv id. Scores are relative (a real run spread 50 papers between 0.65 and 0.79), so the digest keeps a top N
   rather than applying a threshold.
+- **Config file + dedup:** `arxiv-digest init` writes a commented `arxiv-digest.toml` (categories, interests, pool,
+  outputs, channels); flags override it. Unknown keys are errors, so a typo (`max_paper`) is not silently ignored.
+  With `dedup = true`, papers already in a digest are remembered in `.cache/seen.json` (30 days) and skipped next
+  time; they are recorded only after every output and delivery succeeded, so a failed run is retried.
 - **Render from data:** one Jinja template per format, all fed the same `Digest` object; HTML and RSS are
   autoescaped (a `<` in a title cannot break the page), Markdown is not. The email is `multipart/alternative`: an
   HTML part with inline styles (email clients drop `<style>`) and the Markdown as the plain-text fallback.
@@ -60,6 +64,8 @@ git clone https://github.com/ZOUARIWassim/arxiv-paper-summarizer-agent.git
 cd arxiv-paper-summarizer-agent
 uv sync
 cp .env.example .env            # GEMINI_API_KEY from https://aistudio.google.com/apikey
+uv run arxiv-digest init        # writes arxiv-digest.toml: edit categories, interests, outputs, channels
+uv run arxiv-digest digest      # everything from the config; run it again tomorrow: only new papers
 uv run arxiv-digest digest --categories cs.LG cs.AI --max-papers 8          # Markdown on stdout
 uv run arxiv-digest digest --categories cs.LG cs.AI cs.CV --pool 50 --max-papers 5 \
     --interest "LLM agents that use tools" --interest "diffusion models for image and video generation"
@@ -74,7 +80,7 @@ all of it the 5 summaries at one call every 5 s (`GEMINI_RPM=12`); about 2 s whe
 ## Tests
 
 ```bash
-uv run pytest -q      # 31 tests; Gemini, arXiv, SMTP and Slack are faked
+uv run pytest -q      # 50 tests; Gemini, arXiv, SMTP and Slack are faked
 ```
 CI (GitHub Actions) runs ruff and the tests on every push.
 
@@ -82,14 +88,17 @@ CI (GitHub Actions) runs ruff and the tests on every push.
 - [x] Deterministic pipeline, structured summaries, cache, rate limiting
 - [x] HTML, RSS and email rendering from the same data; Slack webhook
 - [x] Relevance ranking against your interests (Gemini embeddings)
-- [ ] Config file, deduplication between runs
+- [x] Config file, deduplication between runs
 - [ ] OpenTelemetry tracing of every step (GenAI semantic conventions)
 - [ ] PyPI package (`pip install arxiv-digest`), daily digest site on GitHub Pages
 
 ## Project structure
 ```
 src/arxiv_digest/
-├── cli.py         arxiv-digest digest | ask
+├── cli.py         arxiv-digest digest | ask | init
+├── config.py      arxiv-digest.toml (validated with Pydantic), flags override it
+├── dedup.py       papers already sent (.cache/seen.json)
+├── env.py         .env from the current directory
 ├── pipeline.py    fetch → rank → summarize → Digest
 ├── rank.py        embeddings (cached), cosine similarity, top N
 ├── fetch.py       arXiv API (categories, newest first, versions stripped, deduplicated)
@@ -100,6 +109,7 @@ src/arxiv_digest/
 ├── deliver.py     SMTP (STARTTLS, multipart), Slack incoming webhook (Block Kit)
 ├── models.py      Paper, Summary, Digest
 ├── templates/     digest.md.j2, digest.html.j2, feed.xml.j2, email.html.j2
+├── example-config.toml   what `arxiv-digest init` writes
 └── prompts/       prompt templates
 tests/             tests with fakes for Gemini, arXiv, SMTP and Slack
 ```

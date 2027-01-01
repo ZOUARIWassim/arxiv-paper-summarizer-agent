@@ -6,8 +6,7 @@ import smtplib
 import urllib.request
 from email.message import EmailMessage
 
-from dotenv import load_dotenv
-
+from arxiv_digest.env import load_env
 from arxiv_digest.models import Digest
 
 SLACK_MAX_BLOCKS = 50  # per message
@@ -28,7 +27,7 @@ class DeliveryError(RuntimeError):
 
 def email_config() -> dict:
     """SMTP settings from the environment (.env), read when an email is sent."""
-    load_dotenv()
+    load_env()
     return {key: os.getenv(var) for key, var in EMAIL_VARS.items()} | {"smtp_port": int(os.getenv("SMTP_PORT", 587))}
 
 
@@ -102,7 +101,7 @@ def post_json(url: str, payload: dict) -> None:
 
 
 def post_slack(digest: Digest, url: str | None = None) -> str:
-    load_dotenv()
+    load_env()
     url = url or os.getenv("SLACK_WEBHOOK_URL")
     if not url:
         raise DeliveryError("Slack not configured, missing in .env: SLACK_WEBHOOK_URL")
