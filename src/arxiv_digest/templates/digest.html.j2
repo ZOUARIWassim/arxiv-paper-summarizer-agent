@@ -16,19 +16,23 @@
   a:hover { text-decoration: underline; }
   .tag { display: inline-block; font-size: .75rem; padding: 0 .5rem; margin-right: .25rem; border: 1px solid var(--border); border-radius: 1rem; }
   .why { font-style: italic; }
+  .score { color: var(--accent); }
 </style>
 </head>
 <body>
 <header>
   <h1>{{ digest.title }}</h1>
   <p class="sub">{{ digest.items | length }} papers, summarized with Gemini from their abstracts · <a href="feed.xml">RSS</a></p>
+  {% if digest.interests %}
+  <p class="sub">Ranked by relevance to: {{ digest.interests | join("; ") }}</p>
+  {% endif %}
 </header>
 <main>
 {% for item in digest.items %}
 {% set p, s = item.paper, item.summary %}
 <article id="{{ p.arxiv_id }}">
   <h2>{{ loop.index }}. <a href="{{ p.url }}">{{ p.title }}</a></h2>
-  <p class="meta">{{ p.authors | authors }} · {{ p.published }}</p>
+  <p class="meta">{{ p.authors | authors }} · {{ p.published }}{% if item.score is not none %} · <span class="score" title="cosine similarity to: {{ item.interest }}">relevance {{ "%.2f" | format(item.score) }}</span>{% endif %}</p>
   <p><strong>TL;DR</strong> {{ s.tldr }}</p>
   <ul>
   {% for c in s.contributions %}

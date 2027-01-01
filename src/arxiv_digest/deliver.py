@@ -79,6 +79,8 @@ def slack_messages(digest: Digest) -> list[dict]:
             f"_Why it matters:_ {_slack_escape(s.why_it_matters)}\n"
             f"`{'` `'.join(_slack_escape(t) for t in s.tags)}`"
         )
+        if item.score is not None:
+            text += f"  ·  relevance {item.score:.2f} ({_slack_escape(item.interest or '')})"
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": text[:SLACK_MAX_TEXT]}})
     header = {"type": "header", "text": {"type": "plain_text", "text": digest.title[:150]}}
     per_message = SLACK_MAX_BLOCKS - 1

@@ -13,7 +13,7 @@
     <link>{{ p.url }}</link>
     <guid isPermaLink="true">{{ p.url }}</guid>
     <pubDate>{{ p.published | rfc822 }}</pubDate>
-    <description>{{ s.tldr }} Why it matters: {{ s.why_it_matters }}</description>
+    <description>{{ s.tldr }} Why it matters: {{ s.why_it_matters }}{% if item.score is not none %} (Relevance {{ "%.2f" | format(item.score) }} to: {{ item.interest }}.){% endif %}</description>
 {% for t in s.tags %}
     <category>{{ t }}</category>
 {% endfor %}

@@ -4,8 +4,8 @@
 
 `arxiv-digest`: daily digests of the newest arXiv papers, summarized with Gemini. Two modes:
 
-- **`digest`**: deterministic pipeline for a regular digest: fetch the newest papers of some categories, then one
-  structured summary per paper (TL;DR, contributions, why it matters, tags), in parallel and cached; rendered as
+- **`digest`**: deterministic pipeline for a regular digest: fetch the newest papers of some categories, optionally
+  keep only the ones closest to your interests (Gemini embeddings), then one structured summary per paper (TL;DR, contributions, why it matters, tags), in parallel and cached; rendered as
   Markdown, an HTML page, an RSS feed or an HTML email, and delivered by email or to Slack.
 - **`ask`**: free-form requests (*"find 3 recent papers on video diffusion and explain them"*); Gemini decides which tools
   to call (search arXiv, summarize an abstract).
@@ -29,10 +29,16 @@ Work in progress towards a published package and a daily digest website: see the
 ## How it works
 
 ```
-digest:  fetch (arXiv API, newest first) → summarize (Gemini, JSON schema, 4 in parallel, cached by arXiv id)
+digest:  fetch (arXiv API, newest first) → rank (Gemini embeddings vs --interest, cosine, top N; optional)
+         → summarize (Gemini, JSON schema, 4 in parallel, cached by arXiv id)
          → render (Jinja: Markdown, HTML, RSS, email) → deliver (files, SMTP, Slack webhook)
 ask:     Gemini chat with tools: search_arxiv(categories, max_results), summarize_abstract(title, abstract)
 ```
+- **Relevance ranking:** with `--interest`, the `--pool` newest papers (default 50) and your interests are embedded
+  with `gemini-embedding-2` (768 dimensions); each paper scores its cosine similarity to its *closest* interest, and
+  only the top `--max-papers` are summarized (embeddings are cheap, summaries are not). Paper embeddings are cached by
+  arXiv id. Scores are relative (a real run spread 50 papers between 0.65 and 0.79), so the digest keeps a top N
+  rather than applying a threshold.
 - **Render from data:** one Jinja template per format, all fed the same `Digest` object; HTML and RSS are
   autoescaped (a `<` in a title cannot break the page), Markdown is not. The email is `multipart/alternative`: an
   HTML part with inline styles (email clients drop `<style>`) and the Markdown as the plain-text fallback.
@@ -55,25 +61,27 @@ cd arxiv-paper-summarizer-agent
 uv sync
 cp .env.example .env            # GEMINI_API_KEY from https://aistudio.google.com/apikey
 uv run arxiv-digest digest --categories cs.LG cs.AI --max-papers 8          # Markdown on stdout
+uv run arxiv-digest digest --categories cs.LG cs.AI cs.CV --pool 50 --max-papers 5 \
+    --interest "LLM agents that use tools" --interest "diffusion models for image and video generation"
 uv run arxiv-digest digest --out site/index.html --out site/feed.xml --out digest.md   # format from the suffix
 uv run arxiv-digest digest --email --slack     # SMTP settings and SLACK_WEBHOOK_URL in .env (Gmail: an app password)
 uv run arxiv-digest ask "Find 2 recent computer vision papers and explain each in one sentence"
 ```
 
-Measured on the free tier: 5 papers in about 7 s (one call every 5 s with the default limit, 4 in parallel), about 1 s
-when they are already cached.
+Measured on the free tier (2027-01-01): ranking 50 papers and summarizing the top 5 takes about 26 s cold, almost
+all of it the 5 summaries at one call every 5 s (`GEMINI_RPM=12`); about 2 s when everything is cached.
 
 ## Tests
 
 ```bash
-uv run pytest -q      # 22 tests; Gemini, arXiv, SMTP and Slack are faked
+uv run pytest -q      # 31 tests; Gemini, arXiv, SMTP and Slack are faked
 ```
 CI (GitHub Actions) runs ruff and the tests on every push.
 
 ## Roadmap
 - [x] Deterministic pipeline, structured summaries, cache, rate limiting
 - [x] HTML, RSS and email rendering from the same data; Slack webhook
-- [ ] Relevance ranking against your interests (Gemini embeddings)
+- [x] Relevance ranking against your interests (Gemini embeddings)
 - [ ] Config file, deduplication between runs
 - [ ] OpenTelemetry tracing of every step (GenAI semantic conventions)
 - [ ] PyPI package (`pip install arxiv-digest`), daily digest site on GitHub Pages
@@ -82,10 +90,11 @@ CI (GitHub Actions) runs ruff and the tests on every push.
 ```
 src/arxiv_digest/
 ├── cli.py         arxiv-digest digest | ask
-├── pipeline.py    fetch → summarize → Digest
+├── pipeline.py    fetch → rank → summarize → Digest
+├── rank.py        embeddings (cached), cosine similarity, top N
 ├── fetch.py       arXiv API (categories, newest first, versions stripped, deduplicated)
 ├── summarize.py   structured summaries, parallel, on-disk cache
-├── llm.py         the only Gemini module: client, model, rate limiter, retries
+├── llm.py         the only Gemini module: client, models, rate limiter, retries, embeddings
 ├── agent.py       ask mode (Chat API with tools)
 ├── render.py      Digest → Markdown, HTML, RSS, email (Jinja)
 ├── deliver.py     SMTP (STARTTLS, multipart), Slack incoming webhook (Block Kit)
@@ -96,7 +105,7 @@ tests/             tests with fakes for Gemini, arXiv, SMTP and Slack
 ```
 
 ## Tech stack
-Python 3.12+ · Google Gen AI SDK (Gemini 3.5 Flash-Lite, structured output, function calling) · Pydantic · Jinja · arxiv · uv · pytest · ruff · GitHub Actions
+Python 3.12+ · Google Gen AI SDK (Gemini 3.5 Flash-Lite, structured output, function calling, Gemini Embedding 2) · Pydantic · Jinja · arxiv · uv · pytest · ruff · GitHub Actions
 
 ## Licence
 MIT, see `LICENSE`.

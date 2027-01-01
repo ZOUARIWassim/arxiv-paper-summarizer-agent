@@ -1,9 +1,16 @@
 # {{ digest.title }}
 
+{% if digest.interests %}
+*Ranked by relevance to: {{ digest.interests | join("; ") }}*
+
+{% endif %}
 {% for item in digest.items %}
 {% set p, s = item.paper, item.summary %}
 ## {{ loop.index }}. [{{ p.title }}]({{ p.url }})
 *{{ p.authors | authors }} · {{ p.published }} · {{ s.tags | join(", ") }}*
+{% if item.score is not none %}
+*Relevance {{ "%.2f" | format(item.score) }} · closest interest: {{ item.interest }}*
+{% endif %}
 
 **TL;DR** {{ s.tldr }}
 
