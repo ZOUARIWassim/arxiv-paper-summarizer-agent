@@ -117,3 +117,23 @@ def test_embedding_calls_do_not_wait_for_the_generation_limiter(monkeypatch):
     monkeypatch.setattr(llm, "_limiter", SimpleNamespace(wait=lambda: waits.append(1)))
     llm.embed(["a", "b"], client=FakeEmbedder())
     assert waits == []
+
+
+def test_already_sent_papers_are_skipped_before_ranking(monkeypatch):
+    monkeypatch.setattr(pipeline, "fetch_latest", lambda c, n: [paper(1, "video"), paper(2, "video"), paper(3, "tax")])
+    client = FakeBoth()
+    digest = pipeline.run_digest(["cs.LG"], 2, interests=["video"], client=client, exclude={"2701.00001"})
+    assert [item.paper.arxiv_id for item in digest.items] == ["2701.00002", "2701.00003"]
+    assert all("2701.00001" not in text for batch in client.batches for text in batch)  # not even embedded
+
+
+def test_unranked_dedup_fetches_the_pool_and_keeps_the_newest_unseen(monkeypatch):
+    asked = {}
+
+    def fetch(c, n):
+        asked["n"] = n
+        return [paper(i, "x") for i in range(1, 6)]
+
+    monkeypatch.setattr(pipeline, "fetch_latest", fetch)
+    digest = pipeline.run_digest(["cs.LG"], 2, pool=30, client=FakeBoth(), exclude={"2701.00001", "2701.00002"})
+    assert asked["n"] == 30 and [item.paper.arxiv_id for item in digest.items] == ["2701.00003", "2701.00004"]

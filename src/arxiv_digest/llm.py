@@ -8,10 +8,11 @@ import time
 from collections.abc import Callable
 from functools import cache
 
-from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel
+
+from arxiv_digest.env import load_env
 
 log = logging.getLogger(__name__)
 
@@ -28,19 +29,19 @@ EMBED_BATCH = 50
 
 
 def model() -> str:
-    load_dotenv()
+    load_env()
     return os.getenv("GEMINI_MODEL", DEFAULT_MODEL)
 
 
 def embed_model() -> str:
-    load_dotenv()
+    load_env()
     return os.getenv("GEMINI_EMBED_MODEL", DEFAULT_EMBED_MODEL)
 
 
 @cache
 def get_client() -> genai.Client:
     """One client per process, created on first use (reads GEMINI_API_KEY from the environment or .env)."""
-    load_dotenv()
+    load_env()
     return genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
 
@@ -71,7 +72,7 @@ def rate_limiter() -> RateLimiter:
     global _limiter
     with _limiter_lock:
         if _limiter is None:
-            load_dotenv()
+            load_env()
             _limiter = RateLimiter(float(os.getenv("GEMINI_RPM", DEFAULT_RPM)))
         return _limiter
 

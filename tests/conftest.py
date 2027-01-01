@@ -57,3 +57,9 @@ def make_digest(n: int = 2):
     return Digest(
         ["cs.LG", "cs.AI"], [DigestItem(make_paper(i), make_summary(i)) for i in range(1, n + 1)], date(2026, 12, 31)
     )
+
+
+@pytest.fixture(autouse=True)
+def isolated_cwd(tmp_path, monkeypatch):
+    """Every test runs in an empty directory: a real ./arxiv-digest.toml or .cache/ in the repo is never read."""
+    monkeypatch.chdir(tmp_path)

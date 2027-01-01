@@ -78,7 +78,7 @@ class FakeSMTP:
 
 @pytest.fixture
 def smtp_env(monkeypatch):
-    monkeypatch.setattr(deliver, "load_dotenv", lambda: None)
+    monkeypatch.setattr(deliver, "load_env", lambda: None)
     for var, value in {
         "DESTINATION_ADDRESS": "me@example.com",
         "EMAIL_ADDRESS": "bot@example.com",
@@ -100,7 +100,7 @@ def test_email_is_multipart_with_text_and_html(smtp_env):
 
 
 def test_email_requires_configuration(monkeypatch):
-    monkeypatch.setattr(deliver, "load_dotenv", lambda: None)
+    monkeypatch.setattr(deliver, "load_env", lambda: None)
     for var in ["DESTINATION_ADDRESS", "EMAIL_ADDRESS", "EMAIL_PASSWORD", "SMTP_SERVER"]:
         monkeypatch.delenv(var, raising=False)
     with pytest.raises(DeliveryError, match="DESTINATION_ADDRESS"):
@@ -168,7 +168,7 @@ def test_cli_rejects_unknown_suffix_before_calling_gemini(monkeypatch):
 
 def test_cli_returns_1_when_delivery_fails(monkeypatch, capsys):
     monkeypatch.setattr(cli, "run_digest", lambda *a, **k: make_digest())
-    monkeypatch.setattr(deliver, "load_dotenv", lambda: None)
+    monkeypatch.setattr(deliver, "load_env", lambda: None)
     monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
     assert cli.main(["digest", "--slack"]) == 1
     assert "SLACK_WEBHOOK_URL" in capsys.readouterr().err

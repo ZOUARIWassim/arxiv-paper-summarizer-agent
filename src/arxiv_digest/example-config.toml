@@ -1,0 +1,32 @@
+# arxiv-digest configuration. Command-line flags override these values.
+# Paths are relative to the directory you run arxiv-digest from.
+
+# arXiv categories, see https://arxiv.org/category_taxonomy
+categories = ["cs.LG", "cs.AI"]
+
+# How many papers the digest keeps
+max_papers = 5
+
+# Rank papers by relevance to these topics (Gemini embeddings). Leave empty for the newest papers.
+interests = [
+    "LLM agents that use tools",
+    "diffusion models for image and video generation",
+]
+
+# With interests or dedup: how many new papers to look at before keeping max_papers
+pool = 50
+
+# Files to write; the format comes from the suffix: .md, .html, .xml (RSS)
+outputs = ["digest.md"]
+
+# Delivery channels (settings in .env: SMTP_* and EMAIL_*, SLACK_WEBHOOK_URL)
+email = false
+slack = false
+
+# Never show the same paper twice: papers already in a digest are remembered in seen_file for seen_days
+dedup = true
+seen_file = ".cache/seen.json"
+seen_days = 30
+
+# Summaries and embeddings are cached here
+cache_dir = ".cache"
